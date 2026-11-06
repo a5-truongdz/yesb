@@ -35,8 +35,6 @@ func main() {
 > **NOTE**: The `//go:build yesb_build` tag is **REQUIRED**. It's used to avoid conflicting ith another Go project, since `build.go` is declared `package main`.
 >
 > **NOTE**: Your project **MUSTN'T** use the same tag.
->
-> **NOTE**: You should also build your project with `go build` instead of `go build .`. It can build both `build.go` and your projects (which is not the behaviour you probably wanted).
 
 To use `yesb`:
 - Add `yesb` to your project: `go get github.com/a5-truongdz/yesb`.
@@ -44,7 +42,7 @@ To use `yesb`:
 > Don't forget to use `yesb.GoRebuildUrself()` to make it auto-rebuild!
 >
 > Don't forget to add the build tag `//go:build yesb_build`, please!
-- Bootstrap it with `go build -tags build -o build build.go`.
+- Bootstrap it with `go build -tags yesb_build -o build build.go`.
 
 After that you can just call `./build` to make it auto-rebuild.
 
@@ -184,6 +182,8 @@ cmd.Track(true)
 
 #### d, `.TrackFiles(files...)`
 Specifies files to track.
+
+Multiple files are allowed.
 
 ```go
 cmd.TrackFiles("hello.c", "foo.c")

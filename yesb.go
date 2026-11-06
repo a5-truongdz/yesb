@@ -75,6 +75,7 @@ func logWarn(format string, args ...any) {
     beautify(33, "warn", format, args...)
 }
 
+// GoRebuildUrself rebuilds build.go when modified
 // stolen from Tsoding's nob.h  aka. "Go Rebuild Urself"
 // https://github.com/tsoding/nob.h
 func GoRebuildUrself() {
@@ -110,7 +111,6 @@ func GoRebuildUrself() {
             os.Exit(69)
         }
 
-        fmt.Println()    // stray newline for readability
         if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
             logFatal("failed to restart: `%s`.", err)
             os.Exit(69)
@@ -125,7 +125,18 @@ type cmd interface {
     modified() (bool, error)
 }
 
-// {executable} {flags} {use} {outputFlag} {output}
+// BuildCmd is the normal way to describe a build command.
+// It is structured as "<executable> <flags> <inputs> <output flag> <output>".
+// Example:
+//
+//     cmd := yesb.NewBuildCmd().
+//         UseExecutable("g++").
+//         UseFlags("-std=c++20", "-Wall").
+//         WillUse("main.cpp").
+//         OutputFlag("-o").
+//         WillOutput("program")
+//
+// Represents "g++ -std=c++20 -Wall main.cpp -o program".
 type BuildCmd struct {
     executable string
     uses       []string
@@ -135,35 +146,47 @@ type BuildCmd struct {
     alwaysRun  bool
 }
 
+// NewBuildCmd maks a new BuildCmd
 func NewBuildCmd() *BuildCmd {
     return &BuildCmd{}
 }
 
+// UseExecutable specifies the executable to run.
 func (c *BuildCmd) UseExecutable(binary string) *BuildCmd {
     c.executable = binary
     return c
 }
 
+// WillUse specifies files used by the command.
+// Multiple files are allowed.
 func (c *BuildCmd) WillUse(files ...string) *BuildCmd {
     c.uses = append(c.uses, files...)
     return c
 }
 
+// WillOutput specifies the output produced by the command.
+// The output is used together with WillUse for incremental builds.
 func (c *BuildCmd) WillOutput(file string) *BuildCmd {
     c.output = file
     return c
 }
 
+// OutputFlag specifies the flag placed before the output.
+// It can be changed depending on what the executable expects.
 func (c *BuildCmd) OutputFlag(flag string) *BuildCmd {
     c.outputFlag = flag
     return c
 }
 
+// UseFlags add flags to the command.
+// Multiple flags are allowed.
 func (c *BuildCmd) UseFlags (flags ...string) *BuildCmd {
     c.flags = append(c.flags, flags...)
     return c
 }
 
+// AlwaysRun forces the command to run everytime, regardless of modification time.
+// It can be enabled or disabled.
 func (c *BuildCmd) AlwaysRun(state bool) *BuildCmd {
     c.alwaysRun = state
     return c
@@ -223,7 +246,7 @@ func (c *BuildCmd) modified() (bool, error) {
     return false, nil
 }
 
-// manually specify the full command
+// BuildCmdManually specifies a manual command.
 type BuildCmdManually struct {
     executable string
     args       []string
@@ -232,30 +255,37 @@ type BuildCmdManually struct {
     reference  string
 }
 
+// NewBuildCmdManually creates a BuildCmdManually.
 func NewBuildCmdManually() *BuildCmdManually {
     return &BuildCmdManually{}
 }
 
+// UseExecutable specifies the executable to run.
 func (c *BuildCmdManually) UseExecutable(binary string) *BuildCmdManually {
     c.executable = binary
     return c
 }
 
+// UseArguments specifies the command arguments.
 func (c *BuildCmdManually) UseArguments(args ...string) *BuildCmdManually {
     c.args = append(c.args, args...)
     return c
 }
 
+// Track enables or disables tracking.
 func (c *BuildCmdManually) Track(flag bool) *BuildCmdManually {
     c.track = flag
     return c
 }
 
+// TrackFiles specifies files to track.
+// Multiple files are allowed.
 func (c *BuildCmdManually) TrackFiles(files ...string) *BuildCmdManually {
     c.files = append(c.files, files...)
     return c
 }
 
+// TrackReference specifies the reference to compare with track files.
 func (c *BuildCmdManually) TrackReference(file string) *BuildCmdManually {
     c.reference = file
     return c
@@ -293,6 +323,11 @@ func (c *BuildCmdManually) modified() (bool, error) {
         return true, nil
     }
 
+    // output isnt generated yet
+    if _, err := os.Stat(c.reference); errors.Is(err, os.ErrNotExist) {
+        return true, nil
+    }
+
     for _, file := range c.files {
         modified, err := isModified(file, c.reference)
         if err != nil {
@@ -307,7 +342,7 @@ func (c *BuildCmdManually) modified() (bool, error) {
     return false, nil
 }
 
-
+// BuildTarget groups commands together.
 type BuildTarget struct {
     cmds      []cmd
     dependsOn []*BuildTarget
@@ -318,6 +353,7 @@ func NewBuildTarget() *BuildTarget {
     return &BuildTarget{}
 }
 
+// UseName specifies the target name.
 // since we dont know what the variable name is
 // we have to do manually provide the name
 func (t *BuildTarget) UseName(name string) *BuildTarget {
@@ -325,27 +361,34 @@ func (t *BuildTarget) UseName(name string) *BuildTarget {
     return t
 }
 
+// UseCommands adds commands to the target.
+// Multiple commands are allowed.
 func (t *BuildTarget) UseCommands(commands ...cmd) *BuildTarget {
     t.cmds = append(t.cmds, commands...)
     return t
 }
 
+// DependsOn adds dependencies to the target.
+// Multiple dependencies are allowed.
 func (t *BuildTarget) DependsOn(target ...*BuildTarget) *BuildTarget {
     t.dependsOn = append(t.dependsOn, target...)
     return t
 }
 
-
+// Builder is responsible for traversing and executing the build graph.
 type Builder struct {
     targets []*BuildTarget
     state   map[*BuildTarget]dfsState
     path    []*BuildTarget
 }
 
+// NewBuilder creates a new Builder.
 func NewBuilder() *Builder {
     return &Builder{}
 }
 
+// UseTargets adds targets to the build graph.
+// Multiple targets are allowed.
 func (b *Builder) UseTargets(target ...*BuildTarget) *Builder {
     b.targets = append(b.targets, target...)
     return b
@@ -419,13 +462,16 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
         }
         cmdEnd := time.Since(cmdStart).Round(time.Microsecond)
 
-        logTime("command took %v\n", cmdEnd)
+        logTime("command took %v", cmdEnd)
     }
 
     return nil
 }
 
-// Build() should be called only ONCE
+// Build traverses the build graph usng DFS and executes the required commands.
+// Dependency cycle are also detected. If a cycle is detected, it will reports the cycle and exits without recursively traversing forever.
+// It also checks whether each command is up-to-date, and skip them to save time.
+// It is intended to only called once at the end of build.go, or called last on a chained expression (since it returns nothing).
 func (b *Builder) Build() {
     b.state = make(map[*BuildTarget]dfsState)
     b.path = nil
