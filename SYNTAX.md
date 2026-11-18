@@ -157,6 +157,14 @@ cmd := yesb.NewBuildCmdManually().
     UseArguments("vet", ".")
 ```
 
+```go
+mk := yesb.NewBuildCmdManually().
+    UseExecutable("mkdir").
+    UseArguments("-p", "bin").
+    Track(true).
+    TrackExistances("bin")
+```
+
 #### a, `.UseExecutable(binary)`
 Specifies the executable to run.
 
@@ -194,6 +202,15 @@ Specifies the reference to compare with track files.
 
 ```go
 cmd.TrackReference("hello")
+```
+
+### f, `.TrackExistances()`
+Specifies files or directories to track for existance.
+
+Multiple ones are allowed.
+
+```go
+cmd.TrackExistances("foo", "bar")
 ```
 
 ## IV. Build Targets

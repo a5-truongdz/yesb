@@ -146,7 +146,7 @@ type BuildCmd struct {
     alwaysRun  bool
 }
 
-// NewBuildCmd maks a new BuildCmd
+// NewBuildCmd makes a new BuildCmd
 func NewBuildCmd() *BuildCmd {
     return &BuildCmd{}
 }
@@ -180,7 +180,7 @@ func (c *BuildCmd) OutputFlag(flag string) *BuildCmd {
 
 // UseFlags add flags to the command.
 // Multiple flags are allowed.
-func (c *BuildCmd) UseFlags (flags ...string) *BuildCmd {
+func (c *BuildCmd) UseFlags(flags ...string) *BuildCmd {
     c.flags = append(c.flags, flags...)
     return c
 }
@@ -253,6 +253,7 @@ type BuildCmdManually struct {
     track      bool
     files      []string
     reference  string
+    exists     []string
 }
 
 // NewBuildCmdManually creates a BuildCmdManually.
@@ -291,6 +292,13 @@ func (c *BuildCmdManually) TrackReference(file string) *BuildCmdManually {
     return c
 }
 
+// TrackExistances specifies files or directories to track for existance.
+// Multiple ones are allowed.
+func (c *BuildCmdManually) TrackExistances(fileOrDir ...string) *BuildCmdManually {
+    c.exists = append(c.exists, fileOrDir...)
+    return c
+}
+
 func (c *BuildCmdManually) construct() *exec.Cmd {
     return constructCmd(c.executable, c.args...)
 }
@@ -305,29 +313,42 @@ func (c *BuildCmdManually) modified() (bool, error) {
             logWarn("tracking not set but files are specified")
         } else if c.reference != "" {
             logWarn("tracking not set but reference is specified")
+        } else if len(c.exists) != 0 {
+            logWarn("tracking not set but existance are specified")
         }
 
         return true, nil
     }
 
-    // track set but files|reference is empty
-    if len(c.files) == 0 {
-        logWarn("no files specified for tracking")
+    if len(c.files) == 0 && c.reference == "" && len(c.exists) == 0 {
+        logWarn("nothing specified for tracking")
         logWarn("running anyways...")
         return true, nil
     }
 
+    // check required paths
+    for _, path := range c.exists {
+        _, err := os.Stat(path)
+        if errors.Is(err, os.ErrNotExist) {
+            return true, nil
+        } else if err != nil {
+            return false, err
+        }
+    }
+
+    // no reference means we cannot compare modification times
     if c.reference == "" {
-        logWarn("no reference specified for tracking")
-        logWarn("running anyways...")
         return true, nil
     }
 
-    // output isnt generated yet
+    // missing reference means output needs generating
     if _, err := os.Stat(c.reference); errors.Is(err, os.ErrNotExist) {
         return true, nil
+    } else if err != nil {
+        return false, err
     }
 
+    // check tracked files
     for _, file := range c.files {
         modified, err := isModified(file, c.reference)
         if err != nil {
