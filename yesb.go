@@ -326,7 +326,7 @@ func (c *BuildCmdManually) modified() (bool, error) {
         return true, nil
     }
 
-    // check required paths
+    // case 1: every path in c.exists must exist
     for _, path := range c.exists {
         _, err := os.Stat(path)
         if errors.Is(err, os.ErrNotExist) {
@@ -336,30 +336,35 @@ func (c *BuildCmdManually) modified() (bool, error) {
         }
     }
 
-    // no reference means we cannot compare modification times
-    if c.reference == "" {
-        return true, nil
-    }
+    // case 2: if there are files to compare against a reference, we need c.reference
+    if len(c.files) > 0 {
+        if c.reference == "" {
+            logWarn("reference not specified for tracked files")
+            logWarn("running anyways...")
+            return true, nil
+        }
 
-    // missing reference means output needs generating
-    if _, err := os.Stat(c.reference); errors.Is(err, os.ErrNotExist) {
-        return true, nil
-    } else if err != nil {
-        return false, err
-    }
-
-    // check tracked files
-    for _, file := range c.files {
-        modified, err := isModified(file, c.reference)
-        if err != nil {
+        if _, err := os.Stat(c.reference); errors.Is(err, os.ErrNotExist) {
+            return true, nil
+        } else if err != nil {
             return false, err
         }
 
-        if modified {
-            return true, nil
+        // every file in c.files must be older than c.reference
+        // if any file is newer than c.reference, we must run
+        for _, file := range c.files {
+            modified, err := isModified(file, c.reference)
+            if err != nil {
+                return false, err
+            }
+
+            if modified {
+                return true, nil
+            }
         }
     }
 
+    // all c.exists exist and no c.files are newer than c.reference
     return false, nil
 }
 
