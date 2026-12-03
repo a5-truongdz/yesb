@@ -45,6 +45,60 @@ func constructCmd(executable string, args ...string) *exec.Cmd {
     return cmd
 }
 
+// warns when tracking options are set but tracking is disabled.
+func warnUntracked(files []string, reference string, exists []string) {
+    if len(files) != 0 {
+        logWarn("tracking not set but files are specified")
+    } else if reference != "" {
+        logWarn("tracking not set but reference is specified")
+    } else if len(exists) != 0 {
+        logWarn("tracking not set but existance are specified")
+    }
+}
+
+// reports whether a command must run, given its tracking options.
+// it runs if any path in exists is missing, the reference is missing,
+// or any file in files is newer than the reference.
+func trackedModified(files []string, reference string, exists []string) (bool, error) {
+    // case 1: every path in exists must exist
+    for _, path := range exists {
+        _, err := os.Stat(path)
+        if errors.Is(err, os.ErrNotExist) {
+            return true, nil
+        } else if err != nil {
+            return false, err
+        }
+    }
+
+    // case 2: files are compared against a reference
+    if len(files) > 0 {
+        if reference == "" {
+            logWarn("reference not specified for tracked files")
+            logWarn("running anyways...")
+            return true, nil
+        }
+
+        if _, err := os.Stat(reference); errors.Is(err, os.ErrNotExist) {
+            return true, nil
+        } else if err != nil {
+            return false, err
+        }
+
+        for _, file := range files {
+            modified, err := isModified(file, reference)
+            if err != nil {
+                return false, err
+            }
+
+            if modified {
+                return true, nil
+            }
+        }
+    }
+
+    return false, nil
+}
+
 // log helpers
 func beautify(color int, tag, format string, args ...any) {
     msg := fmt.Sprintf(format, args...)
@@ -144,6 +198,10 @@ type BuildCmd struct {
     outputFlag string
     flags      []string
     alwaysRun  bool
+    track      bool
+    files      []string
+    reference  string
+    exists     []string
 }
 
 // NewBuildCmd makes a new BuildCmd
@@ -192,6 +250,33 @@ func (c *BuildCmd) AlwaysRun(state bool) *BuildCmd {
     return c
 }
 
+// Track enables or disables tracking.
+func (c *BuildCmd) Track(flag bool) *BuildCmd {
+    c.track = flag
+    return c
+}
+
+// TrackFiles specifies files to track.
+// Multiple files are allowed.
+func (c *BuildCmd) TrackFiles(files ...string) *BuildCmd {
+    c.files = append(c.files, files...)
+    return c
+}
+
+// TrackReference specifies the reference to compare with track files.
+// Defaults to the output when not specified.
+func (c *BuildCmd) TrackReference(file string) *BuildCmd {
+    c.reference = file
+    return c
+}
+
+// TrackExistances specifies files or directories to track for existance.
+// Multiple ones are allowed.
+func (c *BuildCmd) TrackExistances(fileOrDir ...string) *BuildCmd {
+    c.exists = append(c.exists, fileOrDir...)
+    return c
+}
+
 func (c *BuildCmd) construct() *exec.Cmd {
     var args []string
 
@@ -220,6 +305,10 @@ func (c *BuildCmd) modified() (bool, error) {
         return true, nil
     }
 
+    if !c.track {
+        warnUntracked(c.files, c.reference, c.exists)
+    }
+
     // output not specified
     if c.output == "" {
         logWarn("output not specified")
@@ -241,6 +330,16 @@ func (c *BuildCmd) modified() (bool, error) {
         if modified {
             return true, nil
         }
+    }
+
+    // extra tracking, reference falls back to the output
+    if c.track {
+        ref := c.reference
+        if ref == "" {
+            ref = c.output
+        }
+
+        return trackedModified(c.files, ref, c.exists)
     }
 
     return false, nil
@@ -309,14 +408,7 @@ func (c *BuildCmdManually) run() error {
 
 func (c *BuildCmdManually) modified() (bool, error) {
     if !c.track {
-        if len(c.files) != 0 {
-            logWarn("tracking not set but files are specified")
-        } else if c.reference != "" {
-            logWarn("tracking not set but reference is specified")
-        } else if len(c.exists) != 0 {
-            logWarn("tracking not set but existance are specified")
-        }
-
+        warnUntracked(c.files, c.reference, c.exists)
         return true, nil
     }
 
@@ -326,46 +418,7 @@ func (c *BuildCmdManually) modified() (bool, error) {
         return true, nil
     }
 
-    // case 1: every path in c.exists must exist
-    for _, path := range c.exists {
-        _, err := os.Stat(path)
-        if errors.Is(err, os.ErrNotExist) {
-            return true, nil
-        } else if err != nil {
-            return false, err
-        }
-    }
-
-    // case 2: if there are files to compare against a reference, we need c.reference
-    if len(c.files) > 0 {
-        if c.reference == "" {
-            logWarn("reference not specified for tracked files")
-            logWarn("running anyways...")
-            return true, nil
-        }
-
-        if _, err := os.Stat(c.reference); errors.Is(err, os.ErrNotExist) {
-            return true, nil
-        } else if err != nil {
-            return false, err
-        }
-
-        // every file in c.files must be older than c.reference
-        // if any file is newer than c.reference, we must run
-        for _, file := range c.files {
-            modified, err := isModified(file, c.reference)
-            if err != nil {
-                return false, err
-            }
-
-            if modified {
-                return true, nil
-            }
-        }
-    }
-
-    // all c.exists exist and no c.files are newer than c.reference
-    return false, nil
+    return trackedModified(c.files, c.reference, c.exists)
 }
 
 // BuildTarget groups commands together.
