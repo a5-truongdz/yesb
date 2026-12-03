@@ -18,7 +18,7 @@ func main() {
             yesb.NewBuildTarget().
                 UseName("hello").
                 UseCommands(
-                    yesb.NewBuildCmdManually().
+                    yesb.NewBuildCmd().
                         UseExecutable("echo").
                         UseArguments("Hello", "World!"),
                 ),
@@ -58,148 +58,40 @@ It's also not intended to be used with `go run build.go`, it makes no sense to t
 ## III. Commands
 Commands are the actual things performed by `yesb`.
 
-There are currently 2 types of commands:
-- `BuildCmd`: A structured command with inputs and output.
-- `BuildCmdManually`: A completely manual command.
+There is only one type of command: `BuildCmd`.
 
-### 1. `BuildCmd`
-`BuildCmd` is the normal way to describe a build command.
+### `BuildCmd`
+`BuildCmd` describes a build command.
 
-It is structured as `<executable> <flags> <inputs> <output flag> <output>`.
+The arguments are given as-is, and incremental builds are opt-in through tracking.
 
 Example:
 ```go
 cmd := yesb.NewBuildCmd().
     UseExecutable("g++").
-    UseFlags("-std=c++20", "-Wall").
-    WillUse("main.cpp").
-    OutputFlag("-o").
-    WillOutput("program")
+    UseArguments("-std=c++20", "-Wall", "main.cpp", "-o", "program").
+    Track(true).
+    TrackFiles("main.cpp").
+    TrackReference("program")
 ```
 
-Represents `g++ -std=c++20 -Wall main.cpp -o program`.
-
-#### a, `.UseExecutable(binary)`
-Specifies the executable to run.
+Represents `g++ -std=c++20 -Wall main.cpp -o program`, which only runs when `main.cpp` is newer than `program` (or `program` doesn't exist).
 
 ```go
-cmd.UseExecutable("g++")
-```
-
-#### b, `.UseFlags(flag...)`
-Add flags to the command.
-
-Multiple flags are allowed.
-
-```go
-cmd.UseFlags(
-    "-std=c++20",
-    "-Wall",
-    "-Wextra",
-    ...
-)
-```
-
-#### c, `.WillUse(file...)`
-Specifies files used by the command.
-
-Multiple files are allowed.
-
-```go
-cmd.WillUse(
-    "hello.cpp",
-    "hello.hpp",
-    "main.cpp",
-    ...
-)
-```
-
-#### d, `.OutputFlag(flag)`
-Specifies the flag placed before the output.
-
-It can be changed depending on what the executable expects.
-
-```go
-cmd.OutputFlag("-o")    // g++
-cmd.OutputFlag("-d")    // javac
-```
-
-#### e, `.WillOutput(file)`
-Specifies the output produced by the command.
-
-The output is used together with `.WillUse()` for incremental builds.
-
-```go
-cmd.WillOutput("hello")
-```
-
-#### f, `.AlwaysRun(state)`
-Forces the command to run everytime, regardless of modification time.
-
-It can be enabled or disabled.
-
-```go
-cmd.AlwaysRun(true)
-cmd.AlwaysRun(false)
-```
-
-#### g, `.Track(state)`
-When tracking is enabled, the command only runs if one of its tracked files is newer than the reference file.
-
-It can be enabled or disabled.
-
-```go
-cmd.Track(true)
-```
-
-#### h, `.TrackFiles(files...)`
-Specifies files to track.
-
-Multiple files are allowed.
-
-```go
-cmd.TrackFiles("hello.c", "foo.c")
-```
-
-#### i, `.TrackReference(file)`
-Specifies the reference to compare with track files.
-
-```go
-cmd.TrackReference("hello")
-```
-
-### j, `.TrackExistances()`
-Specifies files or directories to track for existance.
-
-Multiple ones are allowed.
-
-```go
-cmd.TrackExistances("foo", "bar")
-```
-
-
-
-### 2. `BuildCmdManually`
-Sometimes a command doesn't fit the `BuildCmd` abstraction.
-
-For example: `go vet .`.
-
-That's what `BuildCmdManually` is for.
-
-Example:
-```go
-cmd := yesb.NewBuildCmdManually().
+cmd := yesb.NewBuildCmd().
     UseExecutable("go").
     UseArguments("vet", ".")
 ```
 
 ```go
-mk := yesb.NewBuildCmdManually().
+mk := yesb.NewBuildCmd().
     UseExecutable("mkdir").
     UseArguments("-p", "bin").
     Track(true).
     TrackExistances("bin")
 ```
+
+Without tracking, the command runs everytime.
 
 #### a, `.UseExecutable(binary)`
 Specifies the executable to run.
@@ -240,7 +132,7 @@ Specifies the reference to compare with track files.
 cmd.TrackReference("hello")
 ```
 
-### f, `.TrackExistances()`
+#### f, `.TrackExistances()`
 Specifies files or directories to track for existance.
 
 Multiple ones are allowed.

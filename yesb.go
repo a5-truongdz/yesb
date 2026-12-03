@@ -45,60 +45,6 @@ func constructCmd(executable string, args ...string) *exec.Cmd {
     return cmd
 }
 
-// warns when tracking options are set but tracking is disabled.
-func warnUntracked(files []string, reference string, exists []string) {
-    if len(files) != 0 {
-        logWarn("tracking not set but files are specified")
-    } else if reference != "" {
-        logWarn("tracking not set but reference is specified")
-    } else if len(exists) != 0 {
-        logWarn("tracking not set but existance are specified")
-    }
-}
-
-// reports whether a command must run, given its tracking options.
-// it runs if any path in exists is missing, the reference is missing,
-// or any file in files is newer than the reference.
-func trackedModified(files []string, reference string, exists []string) (bool, error) {
-    // case 1: every path in exists must exist
-    for _, path := range exists {
-        _, err := os.Stat(path)
-        if errors.Is(err, os.ErrNotExist) {
-            return true, nil
-        } else if err != nil {
-            return false, err
-        }
-    }
-
-    // case 2: files are compared against a reference
-    if len(files) > 0 {
-        if reference == "" {
-            logWarn("reference not specified for tracked files")
-            logWarn("running anyways...")
-            return true, nil
-        }
-
-        if _, err := os.Stat(reference); errors.Is(err, os.ErrNotExist) {
-            return true, nil
-        } else if err != nil {
-            return false, err
-        }
-
-        for _, file := range files {
-            modified, err := isModified(file, reference)
-            if err != nil {
-                return false, err
-            }
-
-            if modified {
-                return true, nil
-            }
-        }
-    }
-
-    return false, nil
-}
-
 // log helpers
 func beautify(color int, tag, format string, args ...any) {
     msg := fmt.Sprintf(format, args...)
@@ -172,39 +118,29 @@ func GoRebuildUrself() {
     }
 }
 
-
-type cmd interface {
-    construct() *exec.Cmd
-    run() error
-    modified() (bool, error)
-}
-
-// BuildCmd is the normal way to describe a build command.
-// It is structured as "<executable> <flags> <inputs> <output flag> <output>".
+// BuildCmd describes a build command.
+// Arguments are given as-is, and incremental builds are opt-in through tracking.
 // Example:
 //
 //     cmd := yesb.NewBuildCmd().
 //         UseExecutable("g++").
-//         UseFlags("-std=c++20", "-Wall").
-//         WillUse("main.cpp").
-//         OutputFlag("-o").
-//         WillOutput("program")
+//         UseArguments("-std=c++20", "-Wall", "main.cpp", "-o", "program").
+//         Track(true).
+//         TrackFiles("main.cpp").
+//         TrackReference("program")
 //
-// Represents "g++ -std=c++20 -Wall main.cpp -o program".
+// Represents "g++ -std=c++20 -Wall main.cpp -o program",
+// which only runs when main.cpp is newer than program (or program doesn't exist).
 type BuildCmd struct {
     executable string
-    uses       []string
-    output     string
-    outputFlag string
-    flags      []string
-    alwaysRun  bool
+    args       []string
     track      bool
     files      []string
     reference  string
     exists     []string
 }
 
-// NewBuildCmd makes a new BuildCmd
+// NewBuildCmd creates a BuildCmd.
 func NewBuildCmd() *BuildCmd {
     return &BuildCmd{}
 }
@@ -215,42 +151,14 @@ func (c *BuildCmd) UseExecutable(binary string) *BuildCmd {
     return c
 }
 
-// WillUse specifies files used by the command.
-// Multiple files are allowed.
-func (c *BuildCmd) WillUse(files ...string) *BuildCmd {
-    c.uses = append(c.uses, files...)
-    return c
-}
-
-// WillOutput specifies the output produced by the command.
-// The output is used together with WillUse for incremental builds.
-func (c *BuildCmd) WillOutput(file string) *BuildCmd {
-    c.output = file
-    return c
-}
-
-// OutputFlag specifies the flag placed before the output.
-// It can be changed depending on what the executable expects.
-func (c *BuildCmd) OutputFlag(flag string) *BuildCmd {
-    c.outputFlag = flag
-    return c
-}
-
-// UseFlags add flags to the command.
-// Multiple flags are allowed.
-func (c *BuildCmd) UseFlags(flags ...string) *BuildCmd {
-    c.flags = append(c.flags, flags...)
-    return c
-}
-
-// AlwaysRun forces the command to run everytime, regardless of modification time.
-// It can be enabled or disabled.
-func (c *BuildCmd) AlwaysRun(state bool) *BuildCmd {
-    c.alwaysRun = state
+// UseArguments specifies the command arguments.
+func (c *BuildCmd) UseArguments(args ...string) *BuildCmd {
+    c.args = append(c.args, args...)
     return c
 }
 
 // Track enables or disables tracking.
+// Without tracking, the command runs every time.
 func (c *BuildCmd) Track(flag bool) *BuildCmd {
     c.track = flag
     return c
@@ -264,7 +172,6 @@ func (c *BuildCmd) TrackFiles(files ...string) *BuildCmd {
 }
 
 // TrackReference specifies the reference to compare with track files.
-// Defaults to the output when not specified.
 func (c *BuildCmd) TrackReference(file string) *BuildCmd {
     c.reference = file
     return c
@@ -278,22 +185,7 @@ func (c *BuildCmd) TrackExistances(fileOrDir ...string) *BuildCmd {
 }
 
 func (c *BuildCmd) construct() *exec.Cmd {
-    var args []string
-
-    args = append(args, c.flags...)
-    args = append(args, c.uses...)
-
-    // outputFlags can be empty
-    if c.outputFlag != "" {
-        args = append(args, c.outputFlag)
-    }
-
-    // again, output can be empty
-    if c.output != "" {
-        args = append(args, c.output)
-    }
-
-    return constructCmd(c.executable, args...)
+    return constructCmd(c.executable, c.args...)
 }
 
 func (c *BuildCmd) run() error {
@@ -301,114 +193,15 @@ func (c *BuildCmd) run() error {
 }
 
 func (c *BuildCmd) modified() (bool, error) {
-    if c.alwaysRun {
-        return true, nil
-    }
-
     if !c.track {
-        warnUntracked(c.files, c.reference, c.exists)
-    }
-
-    // output not specified
-    if c.output == "" {
-        logWarn("output not specified")
-        logWarn("running anyways...")
-        return true, nil
-    }
-
-    // output isnt generated yet
-    if _, err := os.Stat(c.output); errors.Is(err, os.ErrNotExist) {
-        return true, nil
-    }
-
-    for _, file := range c.uses {
-        modified, err := isModified(file, c.output)
-        if err != nil {
-            return false, err
+        if len(c.files) != 0 {
+            logWarn("tracking not set but files are specified")
+        } else if c.reference != "" {
+            logWarn("tracking not set but reference is specified")
+        } else if len(c.exists) != 0 {
+            logWarn("tracking not set but existance are specified")
         }
 
-        if modified {
-            return true, nil
-        }
-    }
-
-    // extra tracking, reference falls back to the output
-    if c.track {
-        ref := c.reference
-        if ref == "" {
-            ref = c.output
-        }
-
-        return trackedModified(c.files, ref, c.exists)
-    }
-
-    return false, nil
-}
-
-// BuildCmdManually specifies a manual command.
-type BuildCmdManually struct {
-    executable string
-    args       []string
-    track      bool
-    files      []string
-    reference  string
-    exists     []string
-}
-
-// NewBuildCmdManually creates a BuildCmdManually.
-func NewBuildCmdManually() *BuildCmdManually {
-    return &BuildCmdManually{}
-}
-
-// UseExecutable specifies the executable to run.
-func (c *BuildCmdManually) UseExecutable(binary string) *BuildCmdManually {
-    c.executable = binary
-    return c
-}
-
-// UseArguments specifies the command arguments.
-func (c *BuildCmdManually) UseArguments(args ...string) *BuildCmdManually {
-    c.args = append(c.args, args...)
-    return c
-}
-
-// Track enables or disables tracking.
-func (c *BuildCmdManually) Track(flag bool) *BuildCmdManually {
-    c.track = flag
-    return c
-}
-
-// TrackFiles specifies files to track.
-// Multiple files are allowed.
-func (c *BuildCmdManually) TrackFiles(files ...string) *BuildCmdManually {
-    c.files = append(c.files, files...)
-    return c
-}
-
-// TrackReference specifies the reference to compare with track files.
-func (c *BuildCmdManually) TrackReference(file string) *BuildCmdManually {
-    c.reference = file
-    return c
-}
-
-// TrackExistances specifies files or directories to track for existance.
-// Multiple ones are allowed.
-func (c *BuildCmdManually) TrackExistances(fileOrDir ...string) *BuildCmdManually {
-    c.exists = append(c.exists, fileOrDir...)
-    return c
-}
-
-func (c *BuildCmdManually) construct() *exec.Cmd {
-    return constructCmd(c.executable, c.args...)
-}
-
-func (c *BuildCmdManually) run() error {
-    return c.construct().Run()
-}
-
-func (c *BuildCmdManually) modified() (bool, error) {
-    if !c.track {
-        warnUntracked(c.files, c.reference, c.exists)
         return true, nil
     }
 
@@ -418,12 +211,51 @@ func (c *BuildCmdManually) modified() (bool, error) {
         return true, nil
     }
 
-    return trackedModified(c.files, c.reference, c.exists)
+    // case 1: every path in c.exists must exist
+    for _, path := range c.exists {
+        _, err := os.Stat(path)
+        if errors.Is(err, os.ErrNotExist) {
+            return true, nil
+        } else if err != nil {
+            return false, err
+        }
+    }
+
+    // case 2: if there are files to compare against a reference, we need c.reference
+    if len(c.files) > 0 {
+        if c.reference == "" {
+            logWarn("reference not specified for tracked files")
+            logWarn("running anyways...")
+            return true, nil
+        }
+
+        if _, err := os.Stat(c.reference); errors.Is(err, os.ErrNotExist) {
+            return true, nil
+        } else if err != nil {
+            return false, err
+        }
+
+        // every file in c.files must be older than c.reference
+        // if any file is newer than c.reference, we must run
+        for _, file := range c.files {
+            modified, err := isModified(file, c.reference)
+            if err != nil {
+                return false, err
+            }
+
+            if modified {
+                return true, nil
+            }
+        }
+    }
+
+    // all c.exists exist and no c.files are newer than c.reference
+    return false, nil
 }
 
 // BuildTarget groups commands together.
 type BuildTarget struct {
-    cmds      []cmd
+    cmds      []*BuildCmd
     dependsOn []*BuildTarget
     name      string
 }
@@ -442,7 +274,7 @@ func (t *BuildTarget) UseName(name string) *BuildTarget {
 
 // UseCommands adds commands to the target.
 // Multiple commands are allowed.
-func (t *BuildTarget) UseCommands(commands ...cmd) *BuildTarget {
+func (t *BuildTarget) UseCommands(commands ...*BuildCmd) *BuildTarget {
     t.cmds = append(t.cmds, commands...)
     return t
 }
