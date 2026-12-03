@@ -143,6 +143,42 @@ cmd.AlwaysRun(true)
 cmd.AlwaysRun(false)
 ```
 
+#### g, `.Track(state)`
+When tracking is enabled, the command only runs if one of its tracked files is newer than the reference file.
+
+It can be enabled or disabled.
+
+```go
+cmd.Track(true)
+```
+
+#### h, `.TrackFiles(files...)`
+Specifies files to track.
+
+Multiple files are allowed.
+
+```go
+cmd.TrackFiles("hello.c", "foo.c")
+```
+
+#### i, `.TrackReference(file)`
+Specifies the reference to compare with track files.
+
+```go
+cmd.TrackReference("hello")
+```
+
+### j, `.TrackExistances()`
+Specifies files or directories to track for existance.
+
+Multiple ones are allowed.
+
+```go
+cmd.TrackExistances("foo", "bar")
+```
+
+
+
 ### 2. `BuildCmdManually`
 Sometimes a command doesn't fit the `BuildCmd` abstraction.
 
