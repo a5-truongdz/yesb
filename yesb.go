@@ -46,7 +46,7 @@ func constructCmd(executable string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// log helpers
+// Log helpers
 func beautify(color int, tag, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	fmt.Printf("\033[%d;1m[%s]\033[0;1m: %s\n\033[0m", color, tag, msg)
@@ -82,22 +82,22 @@ func LogWarn(format string, args ...any) {
 func GoRebuildUrself() {
 	exe, err := os.Executable()
 	if err != nil || strings.HasPrefix(exe, "/tmp") { // ignoring /tmp/* cuz why not
-		logFatal("executable not found")
-		logFatal("maybe you should `go build` instead of `go run`.")
+		LogFatal("executable not found")
+		LogFatal("maybe you should `go build` instead of `go run`.")
 		os.Exit(69)
 	}
 
 	file := "build.go"
 	modified, err := isModified(file, exe)
 	if err != nil {
-		logFatal("failed to stat `%s`: `%s`", file, err)
-		logFatal("make sure you name your file correctly.")
+		LogFatal("failed to stat `%s`: `%s`", file, err)
+		LogFatal("make sure you name your file correctly.")
 		os.Exit(69)
 	}
 
 	if modified {
-		logInfo("%s is modified", file)
-		logInfo("rebuilding it...")
+		LogInfo("%s is modified", file)
+		LogInfo("rebuilding it...")
 
 		cmd := constructCmd(
 			"go", "build",
@@ -107,13 +107,13 @@ func GoRebuildUrself() {
 		)
 
 		if err := cmd.Run(); err != nil {
-			logFatal("failed to rebuild: `%s`.", err)
-			logFatal("make sure yesb.go exists.")
+			LogFatal("failed to rebuild: `%s`.", err)
+			LogFatal("make sure yesb.go exists.")
 			os.Exit(69)
 		}
 
 		if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
-			logFatal("failed to restart: `%s`.", err)
+			LogFatal("failed to restart: `%s`.", err)
 			os.Exit(69)
 		}
 	}
@@ -196,19 +196,19 @@ func (c *BuildCmd) run() error {
 func (c *BuildCmd) modified() (bool, error) {
 	if !c.track {
 		if len(c.files) != 0 {
-			logWarn("tracking not set but files are specified")
+			LogWarn("tracking not set but files are specified")
 		} else if c.reference != "" {
-			logWarn("tracking not set but reference is specified")
+			LogWarn("tracking not set but reference is specified")
 		} else if len(c.exists) != 0 {
-			logWarn("tracking not set but existance are specified")
+			LogWarn("tracking not set but existance are specified")
 		}
 
 		return true, nil
 	}
 
 	if len(c.files) == 0 && c.reference == "" && len(c.exists) == 0 {
-		logWarn("nothing specified for tracking")
-		logWarn("running anyways...")
+		LogWarn("nothing specified for tracking")
+		LogWarn("running anyways...")
 		return true, nil
 	}
 
@@ -225,8 +225,8 @@ func (c *BuildCmd) modified() (bool, error) {
 	// case 2: if there are files to compare against a reference, we need c.reference
 	if len(c.files) > 0 {
 		if c.reference == "" {
-			logWarn("reference not specified for tracked files")
-			logWarn("running anyways...")
+			LogWarn("reference not specified for tracked files")
+			LogWarn("running anyways...")
 			return true, nil
 		}
 
@@ -348,7 +348,7 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
 	b.path = b.path[:len(b.path)-1]
 
 	// then build target
-	logInfo("reaching target `%s`", target.name)
+	LogInfo("reaching target `%s`", target.name)
 
 	for _, cmd := range target.cmds {
 		cmdString := strings.Join(cmd.construct().Args, " ")
@@ -356,25 +356,25 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
 		// skip when unmodified
 		modified, err := cmd.modified()
 		if err != nil {
-			logFatal("failed to check command `%s`: `%s`", cmdString, err)
+			LogFatal("failed to check command `%s`: `%s`", cmdString, err)
 			os.Exit(69)
 		}
 
 		if !modified {
-			logSkip("`%s` (up to date)", cmdString)
+			LogSkip("`%s` (up to date)", cmdString)
 			continue
 		}
 
-		logExecute("`%s`", cmdString)
+		LogExecute("`%s`", cmdString)
 
 		cmdStart := time.Now()
 		if err := cmd.run(); err != nil {
-			logFatal("failed to build target `%s`: `%s`", target.name, err)
+			LogFatal("failed to build target `%s`: `%s`", target.name, err)
 			os.Exit(69)
 		}
 		cmdEnd := time.Since(cmdStart).Round(time.Microsecond)
 
-		logTime("command took %v", cmdEnd)
+		LogTime("command took %v", cmdEnd)
 	}
 
 	return nil
@@ -392,11 +392,11 @@ func (b *Builder) Build() {
 	for _, target := range b.targets {
 		err := b.buildTarget(target)
 		if err != nil {
-			logFatal("%s", err)
+			LogFatal("%s", err)
 			os.Exit(69)
 		}
 	}
 	buildEnd := time.Since(buildStart).Round(time.Millisecond)
 
-	logTime("build succeed, took %v", buildEnd)
+	LogTime("build succeed, took %v", buildEnd)
 }
