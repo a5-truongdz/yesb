@@ -52,27 +52,27 @@ func beautify(color int, tag, format string, args ...any) {
 	fmt.Printf("\033[%d;1m[%s]\033[0;1m: %s\n\033[0m", color, tag, msg)
 }
 
-func logFatal(format string, args ...any) {
+func LogFatal(format string, args ...any) {
 	beautify(31, "error", format, args...)
 }
 
-func logInfo(format string, args ...any) {
+func LogInfo(format string, args ...any) {
 	beautify(36, "info", format, args...)
 }
 
-func logExecute(format string, args ...any) {
+func LogExecute(format string, args ...any) {
 	beautify(32, "execute", format, args...)
 }
 
-func logSkip(format string, args ...any) {
+func LogSkip(format string, args ...any) {
 	beautify(34, "skip", format, args...)
 }
 
-func logTime(format string, args ...any) {
+func LogTime(format string, args ...any) {
 	beautify(35, "time", format, args...)
 }
 
-func logWarn(format string, args ...any) {
+func LogWarn(format string, args ...any) {
 	beautify(33, "warn", format, args...)
 }
 
