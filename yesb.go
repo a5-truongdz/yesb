@@ -3,7 +3,6 @@ package yesb
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
