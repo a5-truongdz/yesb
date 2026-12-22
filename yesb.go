@@ -3,6 +3,7 @@ package yesb
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -19,7 +20,8 @@ const (
 	dfsDone
 )
 
-// modified helper
+// helpers
+
 // compare if file is newer than ref, which assumes modified
 func isModified(file string, ref string) (bool, error) {
 	fileInfo, err := os.Stat(file)
@@ -35,7 +37,6 @@ func isModified(file string, ref string) (bool, error) {
 	return fileInfo.ModTime().After(refInfo.ModTime()), nil
 }
 
-// command helper
 func constructCmd(executable string, args ...string) *exec.Cmd {
 	cmd := exec.Command(executable, args...)
 
@@ -46,34 +47,49 @@ func constructCmd(executable string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// Log helpers
-func beautify(color int, tag, format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	fmt.Printf("\033[%d;1m[%s]\033[0;1m: %s\n\033[0m", color, tag, msg)
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
 }
 
+func beautify(stream *os.File, color int, tag, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+
+	if !isTerminal(stream) || os.Getenv("NO_COLOR") != "" {
+		fmt.Fprintf(stream, "[%s]: %s\n", tag, msg)
+		return
+	}
+
+	fmt.Fprintf(stream, "\033[%d;1m[%s]\033[0;1m: %s\n\033[0m", color, tag, msg)
+}
+
+// logs
+
 func LogFatal(format string, args ...any) {
-	beautify(31, "error", format, args...)
+	beautify(os.Stderr, 31, "error", format, args...)
 }
 
 func LogInfo(format string, args ...any) {
-	beautify(36, "info", format, args...)
+	beautify(os.Stdout, 36, "info", format, args...)
 }
 
 func LogExecute(format string, args ...any) {
-	beautify(32, "execute", format, args...)
+	beautify(os.Stdout, 32, "execute", format, args...)
 }
 
 func LogSkip(format string, args ...any) {
-	beautify(34, "skip", format, args...)
+	beautify(os.Stdout, 34, "skip", format, args...)
 }
 
 func LogTime(format string, args ...any) {
-	beautify(35, "time", format, args...)
+	beautify(os.Stdout, 35, "time", format, args...)
 }
 
 func LogWarn(format string, args ...any) {
-	beautify(33, "warn", format, args...)
+	beautify(os.Stderr, 33, "warn", format, args...)
 }
 
 // GoRebuildUrself rebuilds build.go when modified
