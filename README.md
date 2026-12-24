@@ -50,7 +50,7 @@ In that case, you may want an established build system instead.
 
 - Your build system is written in Go.
 - No separate build language is required.
-- You can use the full Go standard library.
+- You can use the full Go standard library (for example, I've been using `path/filepath` for `.Glob()`).
 - Build logic can be expressed directly using normal Go code.
 - You can implement custom build commands when the built-in abstractions are not enough.
 - The implementation is small enough to understand and modify yourself.

@@ -99,7 +99,7 @@ func GoRebuildUrself() {
 	if err != nil || strings.HasPrefix(exe, "/tmp") { // ignoring /tmp/* cuz why not
 		LogFatal("executable not found")
 		LogFatal("maybe you should `go build` instead of `go run`.")
-		os.Exit(69)
+		os.Exit(1)
 	}
 
 	file := "build.go"
@@ -107,7 +107,7 @@ func GoRebuildUrself() {
 	if err != nil {
 		LogFatal("failed to stat `%s`: `%s`", file, err)
 		LogFatal("make sure you name your file correctly.")
-		os.Exit(69)
+		os.Exit(1)
 	}
 
 	if modified {
@@ -124,12 +124,12 @@ func GoRebuildUrself() {
 		if err := cmd.Run(); err != nil {
 			LogFatal("failed to rebuild: `%s`.", err)
 			LogFatal("make sure yesb.go exists.")
-			os.Exit(69)
+			os.Exit(1)
 		}
 
 		if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
 			LogFatal("failed to restart: `%s`.", err)
-			os.Exit(69)
+			os.Exit(1)
 		}
 	}
 }
@@ -372,7 +372,7 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
 		modified, err := cmd.modified()
 		if err != nil {
 			LogFatal("failed to check command `%s`: `%s`", cmdString, err)
-			os.Exit(69)
+			os.Exit(1)
 		}
 
 		if !modified {
@@ -385,7 +385,7 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
 		cmdStart := time.Now()
 		if err := cmd.run(); err != nil {
 			LogFatal("failed to build target `%s`: `%s`", target.name, err)
-			os.Exit(69)
+			os.Exit(1)
 		}
 		cmdEnd := time.Since(cmdStart).Round(time.Microsecond)
 
@@ -408,7 +408,7 @@ func (b *Builder) Build() {
 		err := b.buildTarget(target)
 		if err != nil {
 			LogFatal("%s", err)
-			os.Exit(69)
+			os.Exit(1)
 		}
 	}
 	buildEnd := time.Since(buildStart).Round(time.Millisecond)
