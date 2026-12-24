@@ -141,6 +141,12 @@ Expect bugs, missing features, questionable API decisions, and things that will 
 
 That's part of the point.
 
+## License
+
+This project is dual-licensed. You may use it under either the:
+- [GNU General Public License v3.0](LICENSE-GPL-3.0).
+- [MIT License](LICENSE-MIT).
+
 ---
 
 *thanks, tsoding*
