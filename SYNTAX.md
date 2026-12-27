@@ -132,8 +132,8 @@ Specifies the reference to compare with track files.
 cmd.TrackReference("hello")
 ```
 
-#### f, `.TrackExistances()`
-Specifies files or directories to track for existance.
+#### f, `.TrackExistences()`
+Specifies files or directories to track for existence.
 
 Multiple ones are allowed.
 

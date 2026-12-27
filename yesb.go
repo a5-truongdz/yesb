@@ -98,7 +98,7 @@ func GoRebuildUrself() {
 	exe, err := os.Executable()
 	if err != nil || strings.HasPrefix(exe, "/tmp") { // ignoring /tmp/* cuz why not
 		LogFatal("executable not found")
-		LogFatal("maybe you should `go build` instead of `go run`.")
+		LogFatal("maybe you should `go build` instead of `go run`")
 		os.Exit(1)
 	}
 
@@ -106,7 +106,7 @@ func GoRebuildUrself() {
 	modified, err := isModified(file, exe)
 	if err != nil {
 		LogFatal("failed to stat `%s`: `%s`", file, err)
-		LogFatal("make sure you name your file correctly.")
+		LogFatal("make sure you name your file correctly")
 		os.Exit(1)
 	}
 
@@ -122,13 +122,12 @@ func GoRebuildUrself() {
 		)
 
 		if err := cmd.Run(); err != nil {
-			LogFatal("failed to rebuild: `%s`.", err)
-			LogFatal("make sure yesb.go exists.")
+			LogFatal("failed to rebuild: `%s`", err)
 			os.Exit(1)
 		}
 
 		if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
-			LogFatal("failed to restart: `%s`.", err)
+			LogFatal("failed to restart: `%s`", err)
 			os.Exit(1)
 		}
 	}
@@ -193,9 +192,9 @@ func (c *BuildCmd) TrackReference(file string) *BuildCmd {
 	return c
 }
 
-// TrackExistances specifies files or directories to track for existance.
+// TrackExistences specifies files or directories to track for existence.
 // Multiple ones are allowed.
-func (c *BuildCmd) TrackExistances(fileOrDir ...string) *BuildCmd {
+func (c *BuildCmd) TrackExistences(fileOrDir ...string) *BuildCmd {
 	c.exists = append(c.exists, fileOrDir...)
 	return c
 }
@@ -215,7 +214,7 @@ func (c *BuildCmd) modified() (bool, error) {
 		} else if c.reference != "" {
 			LogWarn("tracking not set but reference is specified")
 		} else if len(c.exists) != 0 {
-			LogWarn("tracking not set but existance are specified")
+			LogWarn("tracking not set but existence are specified")
 		}
 
 		return true, nil
@@ -237,31 +236,28 @@ func (c *BuildCmd) modified() (bool, error) {
 		}
 	}
 
-	// case 2: if there are files to compare against a reference, we need c.reference
-	if len(c.files) > 0 {
-		if c.reference == "" {
-			LogWarn("reference not specified for tracked files")
-			LogWarn("running anyways...")
-			return true, nil
-		}
-
+	// case 2: the reference, if set, must exist
+	if c.reference != "" {
 		if _, err := os.Stat(c.reference); errors.Is(err, os.ErrNotExist) {
 			return true, nil
 		} else if err != nil {
 			return false, err
 		}
+	} else if len(c.files) > 0 {
+		LogWarn("reference not specified for tracked files")
+		LogWarn("running anyways...")
+		return true, nil
+	}
 
-		// every file in c.files must be older than c.reference
-		// if any file is newer than c.reference, we must run
-		for _, file := range c.files {
-			modified, err := isModified(file, c.reference)
-			if err != nil {
-				return false, err
-			}
+	// case 3: run if any file is newer than the reference
+	for _, file := range c.files {
+		modified, err := isModified(file, c.reference)
+		if err != nil {
+			return false, err
+		}
 
-			if modified {
-				return true, nil
-			}
+		if modified {
+			return true, nil
 		}
 	}
 
@@ -321,7 +317,7 @@ func (b *Builder) UseTargets(target ...*BuildTarget) *Builder {
 	return b
 }
 
-func (b *Builder) buildTarget(target *BuildTarget) error {
+func (b *Builder) buildTarget(target *BuildTarget) {
 	switch b.state[target] {
 	case dfsVisiting:
 		start := 0
@@ -333,19 +329,29 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
 			}
 		}
 
+		// dependency cycle detected:
+		// start: a
+		// ->   : b
+		// ->   : c
+		// end  : a
+
 		var cycle []string
 		for _, t := range b.path[start:] {
 			cycle = append(cycle, fmt.Sprintf("`%s`", t.name))
 		}
 		cycle = append(cycle, fmt.Sprintf("`%s`", target.name))
 
-		return fmt.Errorf(
-			"dependency cycle detected: %s",
-			strings.Join(cycle, " -> "),
-		)
+		LogFatal("dependency cycle detected:")
+		LogFatal("start: %s", cycle[0])
+		for i := 1; i < len(cycle)-1; i++ {
+			LogFatal("->   : %s", cycle[i])
+		}
+		LogFatal("end  : %s", cycle[len(cycle)-1])
+
+		os.Exit(1)
 
 	case dfsDone:
-		return nil
+		return
 	}
 
 	b.state[target] = dfsVisiting
@@ -353,10 +359,7 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
 
 	// build deps first
 	for _, dep := range target.dependsOn {
-		err := b.buildTarget(dep)
-		if err != nil {
-			return err
-		}
+		b.buildTarget(dep)
 	}
 
 	b.state[target] = dfsDone
@@ -391,11 +394,9 @@ func (b *Builder) buildTarget(target *BuildTarget) error {
 
 		LogTime("command took %v", cmdEnd)
 	}
-
-	return nil
 }
 
-// Build traverses the build graph usng DFS and executes the required commands.
+// Build traverses the build graph using DFS and executes the required commands.
 // Dependency cycle are also detected. If a cycle is detected, it will reports the cycle and exits without recursively traversing forever.
 // It also checks whether each command is up-to-date, and skip them to save time.
 // It is intended to only called once at the end of build.go, or called last on a chained expression (since it returns nothing).
@@ -405,13 +406,9 @@ func (b *Builder) Build() {
 
 	buildStart := time.Now()
 	for _, target := range b.targets {
-		err := b.buildTarget(target)
-		if err != nil {
-			LogFatal("%s", err)
-			os.Exit(1)
-		}
+		b.buildTarget(target)
 	}
 	buildEnd := time.Since(buildStart).Round(time.Millisecond)
 
-	LogTime("build succeed, took %v", buildEnd)
+	LogTime("build succeeded, took %v", buildEnd)
 }
